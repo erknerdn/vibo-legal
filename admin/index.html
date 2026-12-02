@@ -100,6 +100,7 @@
   .vcard .pose { font-size: 15px; margin: 6px 0 0; }
   .vcard .photos img { width: 110px; height: 147px; }
   .vcard .photo { width: 110px; }
+  .vcard .aibox { background: var(--chip); border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; }
   @media (max-width: 560px) { .vcard { grid-template-columns: 1fr; } }
   .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 20; }
 </style>
@@ -189,6 +190,10 @@
     <section id="tab-sales" hidden></section>
     <section id="tab-verify" hidden>
       <p class="muted" style="font-size:13px;margin-top:0">Üyeler ön kamerayla, ekranda istenen pozu yaparak canlı selfie çeker (galeriden seçemez). Selfiedeki kişi profil fotoğraflarındaki kişiyle aynıysa ve istenen poz görünüyorsa onayla: üyeye mavi tik gelir ve Keşfet'te öne çıkar. Selfieler sadece burada görünür.</p>
+      <p class="muted" style="font-size:13px">🤖 Gemini her selfieyi önceden kontrol eder ve sonucu kartta öneri olarak gösterir. Gemini'nin geçirdikleri listede en üstte. Son kararı yine sen verirsin; mavi tik ve kadınlara Pro hediyesi sadece senin onayınla gelir.</p>
+      <div class="row">
+        <label class="muted" style="font-size:13px"><input type="checkbox" id="aiAutoRetake"> Net hatalarda (yüz yok, poz yok, ekran fotoğrafı) Gemini otomatik reddetsin, üye hemen tekrar çeksin</label>
+      </div>
       <div class="row">
         <select id="verifyFilter">
           <option value="pending">Onay bekleyenler</option>
@@ -785,6 +790,23 @@ $('#photoGrid').addEventListener('click', async (e) => {
 const POSE = { thumbs_up: '👍 Başparmağını kaldır', peace: '✌️ Zafer işareti', open_palm: '✋ Avucunu göster',
   three_fingers: '3️⃣ Üç parmak göster', touch_nose: '👃 Parmağıyla burnuna dokun', hand_on_cheek: '🤚 Eli yanağında' };
 const VSTATUS = { pending: ['Bekliyor', 'warn'], approved: ['Onaylandı', 'ok'], rejected: ['Reddedildi', 'danger'] };
+const AI_STATUS = { checking: ['🤖 Gemini kontrol ediyor…', ''], pass: ['🤖 Gemini: GEÇTİ', 'ok'], unsure: ['🤖 Gemini: Emin değil', 'warn'],
+  fail: ['🤖 Gemini: KALDI', 'danger'], error: ['🤖 Gemini hatası', 'danger'] };
+const YESNO = { yes: '✔︎', no: '✘', unsure: '?' };
+const tick = (v) => (v === true ? '✔︎' : v === false ? '✘' : '?');
+function aiBox(r) {
+  if (!r.ai_status) return `<div class="aibox muted">🤖 Gemini bu selfieyi kontrol etmedi. <button class="btn" data-vrecheck>Gemini ile kontrol et</button></div>`;
+  const [label, cls] = AI_STATUS[r.ai_status] ?? [r.ai_status, ''];
+  const detail = r.ai_status === 'checking' || r.ai_status === 'error' ? '' : `<div class="muted" style="font-size:13px;margin-top:4px">
+      Yüz ${tick(r.ai_face)} · Poz ${tick(r.ai_pose_ok)} · Canlı çekim ${tick(r.ai_live)} · Aynı kişi ${YESNO[r.ai_same_person] ?? '?'} · Cinsiyet ${YESNO[r.ai_gender_match] ?? '?'}</div>`;
+  return `<div class="aibox">${chip([label + (r.ai_score != null && r.ai_status !== 'error' ? ` · ${r.ai_score}/100` : ''), cls])}${detail}
+      ${r.ai_reason ? `<div style="font-size:13px;margin-top:4px">${esc(r.ai_reason)}</div>` : ''}
+      ${r.ai_status !== 'checking' ? '<button class="btn" data-vrecheck style="margin-top:6px">Tekrar kontrol et</button>' : ''}</div>`;
+}
+$('#aiAutoRetake').onchange = async (e) => {
+  try { await rpc('admin_set_ai_auto_retake', { enabled: e.target.checked }); toast(e.target.checked ? 'Otomatik tekrar çektirme açık' : 'Otomatik tekrar çektirme kapalı'); }
+  catch { e.target.checked = !e.target.checked; }
+};
 const REJECT_HINT = 'Selfiedeki kişi profil fotoğraflarındaki kişiyle aynı görünmüyor.';
 $('#verifyFilter').onchange = loadVerifications;
 async function loadVerifications() {
@@ -795,6 +817,8 @@ async function loadVerifications() {
     return;
   }
   $('#verifyBadge').innerHTML = d.pending ? `<span class="chip warn">${d.pending}</span>` : '';
+  $('#aiAutoRetake').checked = !!d.auto_retake;
+  $('#aiAutoRetake').disabled = d.auto_retake === undefined;
   if (!d.requests.length) { $('#verifyList').innerHTML = '<div class="card empty">Burada doğrulama isteği yok</div>'; return; }
   const urls = {};
   const sign = async (bucket, paths) => {
@@ -818,6 +842,7 @@ async function loadVerifications() {
           ${r.fake_reports ? `<span class="chip danger">${r.fake_reports} sahte profil şikayeti</span>` : ''}
           <span class="muted" style="font-size:13px">${date(r.created_at)} · ${r.attempts}. deneme</span>
         </div>
+        ${'ai_status' in r ? aiBox(r) : ''}
         <div class="muted" style="font-size:13px;margin-bottom:6px">Profil fotoğrafları</div>
         ${r.photos.length ? `<div class="photos">${r.photos.map((p) => `<div class="photo">${img('photos', p)}</div>`).join('')}</div>` : '<div class="muted">Profilinde fotoğraf yok</div>'}
         ${r.reject_reason ? `<p class="muted" style="font-size:13px">Red sebebi: ${esc(r.reject_reason)}</p>` : ''}
@@ -828,6 +853,14 @@ async function loadVerifications() {
       </div></div>`).join('');
 }
 $('#verifyList').addEventListener('click', async (e) => {
+  const re = e.target.closest('[data-vrecheck]');
+  if (re) {
+    re.disabled = true;
+    await rpc('admin_recheck_verification', { request: re.closest('[data-vreq]').dataset.vreq });
+    toast('Gemini kontrol ediyor, birkaç saniye sonra yenileniyor…');
+    setTimeout(loadVerifications, 8000);
+    return;
+  }
   const b = e.target.closest('[data-vreview]');
   if (!b) return;
   const approve = b.dataset.vreview === 'approve';
