@@ -1212,18 +1212,30 @@ async function aiPublish(ids, published) {
 }
 $('#aiPublishSel').onclick = () => aiPublish(aiSelected(), true);
 $('#aiPauseSel').onclick = () => aiPublish(aiSelected(), false);
+// The Edge Function removes the photos and the sign-in. Any character it couldn't delete is then
+// deleted in SQL (admin_delete_ai_characters), which also shows the real reason if that fails too.
+async function aiDelete(body, ids) {
+  let deleted = 0;
+  try { deleted = (await aiCall(body)).deleted ?? 0; } catch { /* fall back to SQL below */ }
+  if (deleted >= ids.length) return deleted;
+  const { data, error } = await sb.rpc('admin_delete_ai_characters', { ids });
+  if (error) {
+    toast(/admin_delete_ai_characters/.test(error.message)
+      ? 'Önce ai-karakter-silme.sql dosyasını Supabase SQL Editor\'da çalıştır.' : 'Hata: ' + error.message);
+    await loadAi(); throw error;
+  }
+  return deleted + (data ?? 0);
+}
 $('#aiDeleteSel').onclick = async () => {
   const ids = aiSelected();
   if (!ids.length) return toast('Önce karakter seç');
   if (!confirm(`${ids.length} AI karakter, fotoğrafları ve sohbetleriyle birlikte kalıcı olarak silinsin mi?`)) return;
-  const r = await aiCall({ action: 'delete', ids });
-  toast(`${r.deleted} karakter silindi`); await loadAi();
+  toast(`${await aiDelete({ action: 'delete', ids }, ids)} karakter silindi`); await loadAi();
 };
 $('#aiDeleteAll').onclick = async () => {
   const typed = prompt('Bütün AI karakterler, fotoğrafları ve sohbetleri kalıcı olarak silinecek. Onaylamak için DELETE ALL yaz.');
   if (typed !== 'DELETE ALL') return;
-  const r = await aiCall({ action: 'delete_all', confirm: 'DELETE ALL' });
-  toast(`${r.deleted} karakter silindi`); await loadAi();
+  toast(`${await aiDelete({ action: 'delete_all', confirm: 'DELETE ALL' }, aiChars.map((c) => c.id))} karakter silindi`); await loadAi();
 };
 
 $('#aiClose').onclick = () => $('#aiDialog').close();
