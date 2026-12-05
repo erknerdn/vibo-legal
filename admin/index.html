@@ -788,7 +788,8 @@ $('#photoGrid').addEventListener('click', async (e) => {
 // ---------- selfie verification ----------
 // Same keys as the app (vibo-app: src/lib/verification.ts).
 const POSE = { thumbs_up: '👍 Başparmağını kaldır', peace: '✌️ Zafer işareti', open_palm: '✋ Avucunu göster',
-  three_fingers: '3️⃣ Üç parmak göster', touch_nose: '👃 Parmağıyla burnuna dokun', hand_on_cheek: '🤚 Eli yanağında' };
+  three_fingers: '3️⃣ Üç parmak göster', touch_nose: '👃 Parmağıyla burnuna dokun', hand_on_cheek: '🤚 Eli yanağında',
+  none: '📷 Kayıtta ön kamerayla çektiği profil fotoğrafı (poz yok)' };
 const VSTATUS = { pending: ['Bekliyor', 'warn'], approved: ['Onaylandı', 'ok'], rejected: ['Reddedildi', 'danger'] };
 const AI_STATUS = { checking: ['🤖 Gemini kontrol ediyor…', ''], pass: ['🤖 Gemini: GEÇTİ', 'ok'], unsure: ['🤖 Gemini: Emin değil', 'warn'],
   fail: ['🤖 Gemini: KALDI', 'danger'], error: ['🤖 Gemini hatası', 'danger'] };
