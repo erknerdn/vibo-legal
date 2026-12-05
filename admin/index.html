@@ -190,7 +190,10 @@
     <section id="tab-sales" hidden></section>
     <section id="tab-verify" hidden>
       <p class="muted" style="font-size:13px;margin-top:0">Üyeler ön kamerayla, ekranda istenen pozu yaparak canlı selfie çeker (galeriden seçemez). Selfiedeki kişi profil fotoğraflarındaki kişiyle aynıysa ve istenen poz görünüyorsa onayla: üyeye mavi tik gelir ve Keşfet'te öne çıkar. Selfieler sadece burada görünür.</p>
-      <p class="muted" style="font-size:13px">🤖 Gemini her selfieyi önceden kontrol eder ve sonucu kartta öneri olarak gösterir. Gemini'nin geçirdikleri listede en üstte. Son kararı yine sen verirsin; mavi tik ve kadınlara Pro hediyesi sadece senin onayınla gelir.</p>
+      <p class="muted" style="font-size:13px">🤖 Gemini her selfieyi önceden kontrol eder ve sonucu kartta öneri olarak gösterir. Gemini'nin net geçirdikleri (puan 90+) otomatik onaylanır: mavi tik ve kadınlara Pro hediyesi hemen başlar. Diğerleri burada senin onayını bekler. Otomatik onaylananları "Onaylananlar" listesinde görüp yanlışsa reddedebilirsin.</p>
+      <div class="row">
+        <label class="muted" style="font-size:13px"><input type="checkbox" id="aiAutoApprove"> Gemini'nin net geçirdiklerini otomatik onayla</label>
+      </div>
       <div class="row">
         <label class="muted" style="font-size:13px"><input type="checkbox" id="aiAutoRetake"> Net hatalarda (yüz yok, poz yok, ekran fotoğrafı) Gemini otomatik reddetsin, üye hemen tekrar çeksin</label>
       </div>
@@ -804,6 +807,10 @@ function aiBox(r) {
       ${r.ai_reason ? `<div style="font-size:13px;margin-top:4px">${esc(r.ai_reason)}</div>` : ''}
       ${r.ai_status !== 'checking' ? '<button class="btn" data-vrecheck style="margin-top:6px">Tekrar kontrol et</button>' : ''}</div>`;
 }
+$('#aiAutoApprove').onchange = async (e) => {
+  try { await rpc('admin_set_ai_auto_approve', { enabled: e.target.checked }); toast(e.target.checked ? 'Otomatik onay açık' : 'Otomatik onay kapalı'); }
+  catch { e.target.checked = !e.target.checked; }
+};
 $('#aiAutoRetake').onchange = async (e) => {
   try { await rpc('admin_set_ai_auto_retake', { enabled: e.target.checked }); toast(e.target.checked ? 'Otomatik tekrar çektirme açık' : 'Otomatik tekrar çektirme kapalı'); }
   catch { e.target.checked = !e.target.checked; }
@@ -820,6 +827,8 @@ async function loadVerifications() {
   $('#verifyBadge').innerHTML = d.pending ? `<span class="chip warn">${d.pending}</span>` : '';
   $('#aiAutoRetake').checked = !!d.auto_retake;
   $('#aiAutoRetake').disabled = d.auto_retake === undefined;
+  $('#aiAutoApprove').checked = !!d.auto_approve;
+  $('#aiAutoApprove').disabled = d.auto_approve === undefined;
   if (!d.requests.length) { $('#verifyList').innerHTML = '<div class="card empty">Burada doğrulama isteği yok</div>'; return; }
   const urls = {};
   const sign = async (bucket, paths) => {
@@ -839,7 +848,7 @@ async function loadVerifications() {
         <div class="row" style="margin-bottom:8px">
           <b><a href="#" data-member="${r.user_id}">${esc(r.username)}</a></b>
           <span class="muted">${esc(r.age ?? '')} · ${esc(GENDER[r.gender] ?? '—')}</span>
-          ${chip(VSTATUS[r.status] ?? [r.status, ''])} ${r.member_status !== 'active' ? statusChip(r.member_status) : ''}
+          ${chip(VSTATUS[r.status] ?? [r.status, ''])} ${r.ai_auto_approved ? '<span class="chip ok">🤖 Gemini onayladı</span>' : ''} ${r.member_status !== 'active' ? statusChip(r.member_status) : ''}
           ${r.fake_reports ? `<span class="chip danger">${r.fake_reports} sahte profil şikayeti</span>` : ''}
           <span class="muted" style="font-size:13px">${date(r.created_at)} · ${r.attempts}. deneme</span>
         </div>
