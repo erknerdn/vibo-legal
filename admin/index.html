@@ -190,9 +190,10 @@
     <section id="tab-sales" hidden></section>
     <section id="tab-verify" hidden>
       <p class="muted" style="font-size:13px;margin-top:0">Üyeler ön kamerayla, ekranda istenen pozu yaparak canlı selfie çeker (galeriden seçemez). Selfiedeki kişi profil fotoğraflarındaki kişiyle aynıysa ve istenen poz görünüyorsa onayla: üyeye mavi tik gelir ve Keşfet'te öne çıkar. Selfieler sadece burada görünür.</p>
-      <p class="muted" style="font-size:13px">🤖 Gemini her selfieyi önceden kontrol eder ve sonucu kartta öneri olarak gösterir. Gemini'nin net geçirdikleri (puan 90+) otomatik onaylanır: mavi tik ve kadınlara Pro hediyesi hemen başlar. Diğerleri burada senin onayını bekler. Otomatik onaylananları "Onaylananlar" listesinde görüp yanlışsa reddedebilirsin.</p>
+      <p class="muted" style="font-size:13px">🤖 Gemini her selfieyi önceden kontrol eder ve sonucu kartta öneri olarak gösterir. Gemini'nin net geçirdikleri (aşağıdaki puan ve üstü) otomatik onaylanır: mavi tik ve kadınlara Pro hediyesi hemen başlar. Diğerleri burada senin onayını bekler. Otomatik onaylananları "Onaylananlar" listesinde görüp yanlışsa reddedebilirsin.</p>
       <div class="row">
         <label class="muted" style="font-size:13px"><input type="checkbox" id="aiAutoApprove"> Gemini'nin net geçirdiklerini otomatik onayla</label>
+        <label class="muted" style="font-size:13px">En düşük puan: <input type="number" id="aiMinScore" min="50" max="100" step="5" style="width:64px"> <button class="btn" id="aiMinScoreSave">Kaydet</button></label>
       </div>
       <div class="row">
         <label class="muted" style="font-size:13px"><input type="checkbox" id="aiAutoRetake"> Net hatalarda (yüz yok, poz yok, ekran fotoğrafı) Gemini otomatik reddetsin, üye hemen tekrar çeksin</label>
@@ -811,6 +812,12 @@ $('#aiAutoApprove').onchange = async (e) => {
   try { await rpc('admin_set_ai_auto_approve', { enabled: e.target.checked }); toast(e.target.checked ? 'Otomatik onay açık' : 'Otomatik onay kapalı'); }
   catch { e.target.checked = !e.target.checked; }
 };
+$('#aiMinScoreSave').onclick = async () => {
+  const score = Number($('#aiMinScore').value);
+  if (!(score >= 50 && score <= 100)) return toast('Puan 50 ile 100 arasında olmalı');
+  await rpc('admin_set_ai_auto_min_score', { score });
+  toast(`Otomatik onay puanı ${score} oldu`);
+};
 $('#aiAutoRetake').onchange = async (e) => {
   try { await rpc('admin_set_ai_auto_retake', { enabled: e.target.checked }); toast(e.target.checked ? 'Otomatik tekrar çektirme açık' : 'Otomatik tekrar çektirme kapalı'); }
   catch { e.target.checked = !e.target.checked; }
@@ -829,6 +836,10 @@ async function loadVerifications() {
   $('#aiAutoRetake').disabled = d.auto_retake === undefined;
   $('#aiAutoApprove').checked = !!d.auto_approve;
   $('#aiAutoApprove').disabled = d.auto_approve === undefined;
+  sb.rpc('admin_ai_verify_settings').then(({ data: st, error: e2 }) => {
+    $('#aiMinScore').disabled = $('#aiMinScoreSave').disabled = !!e2;
+    if (!e2 && st) $('#aiMinScore').value = st.min_score;
+  });
   if (!d.requests.length) { $('#verifyList').innerHTML = '<div class="card empty">Burada doğrulama isteği yok</div>'; return; }
   const urls = {};
   const sign = async (bucket, paths) => {
