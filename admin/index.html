@@ -232,6 +232,16 @@
       <h3 style="margin:20px 0 6px">Sahte görünen kullanıcı adları</h3>
       <p class="muted" style="font-size:13px;margin-top:0">"ffgg", "asdfgh" gibi rastgele yazılmış ya da "admin", "vibo", küfür içeren adlar. Yeni üyeler bu adları artık seçemiyor; bunlar kural gelmeden önce alınmış. "Adını sıfırla" üyeyi "uye123456" gibi bir ada çevirir ve yeni ad seçmesi için bildirim gönderir.</p>
       <div class="card scroll" id="fakeNameList"></div>
+      <h3 style="margin:20px 0 6px">Kayıt fotoğrafı uymayanlar</h3>
+      <p class="muted" style="font-size:13px;margin-top:0">Kayıtta çekilen fotoğrafa göre Gemini'nin gördüğü cinsiyet ya da yaş, üyenin girdiğiyle uyuşmuyor. Üye uyarıyı görüp "Bilgilerim doğru" dedi. Fotoğrafa bakıp düzelt ya da "Sorun yok" de. Karanlık, bulanık ya da sahte fotoğraflar kayıtta zaten reddediliyor.</p>
+      <div class="card">
+        <label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer">
+          <input type="checkbox" id="signupCheck" style="margin-top:4px">
+          <span><b>Kayıtta fotoğrafı Gemini ile kontrol et</b><br>
+          <span class="muted" style="font-size:13px">Kapatırsan yeni üyelerin fotoğrafı sadece telefonda yüz var mı diye kontrol edilir (eski davranış). Uygulama güncellemesi gerekmez.</span></span>
+        </label>
+      </div>
+      <div class="card scroll" id="signupFlagList"></div>
     </section>
     <section id="tab-calls" hidden>
       <p class="muted" style="font-size:13px;margin-top:0">Son görüntülü görüşmeler. Görüntü ve ses kaydedilmez, sadece kim kiminle ne kadar konuştu görünür.</p>
@@ -972,6 +982,7 @@ async function loadSuspicious() {
   const list = await rpc('admin_suspicious', { page_size: 100 });
   $('#suspBadge').innerHTML = list.filter((x) => x.score >= 5).length ? `<span class="chip warn">${list.filter((x) => x.score >= 5).length}</span>` : '';
   loadFakeNames();
+  loadSignupFlags();
   if (!list.length) { $('#suspList').innerHTML = '<div class="empty">Şüpheli görünen hesap yok 🎉</div>'; return; }
   $('#suspList').innerHTML = `<table><thead><tr><th>Üye</th><th class="num">Puan</th><th class="num">Açık şikayet</th>
       <th class="num hide-m">Şikayet (30 gün)</th><th class="num hide-m">Engellenme (7 gün)</th><th class="num hide-m">Davet (24 saat)</th><th class="num hide-m">Yeni sohbet (24 saat)</th><th class="hide-m">Kayıt</th></tr></thead><tbody>
@@ -981,6 +992,67 @@ async function loadSuspicious() {
       <td class="num hide-m">${x.invites_24h}</td><td class="num hide-m">${x.new_chats_24h}</td><td class="muted hide-m">${date(x.created_at)}</td></tr>`).join('')}
   </tbody></table>`;
 }
+
+const GENDER_TR = { female: 'Kadın', male: 'Erkek', other: 'Diğer', unsure: 'Belirsiz' };
+async function loadSignupFlags() {
+  const { data: d, error } = await sb.rpc('admin_signup_flags', { page_size: 100 });
+  if (error) {
+    $('#signupFlagList').innerHTML = `<div class="empty">${/admin_signup_flags/.test(error.message)
+      ? 'Önce Supabase\'de kayıt fotoğrafı kontrolünün SQL\'ini çalıştır (20270101220000_signup_photo_check.sql).' : esc(error.message)}</div>`;
+    return;
+  }
+  $('#signupCheck').checked = d.enabled;
+  if (!d.flags.length) { $('#signupFlagList').innerHTML = '<div class="empty">Uymayan kayıt yok 🎉</div>'; return; }
+  const urls = {};
+  const paths = d.flags.map((x) => x.photo).filter(Boolean);
+  if (paths.length) {
+    const { data } = await sb.storage.from('photos').createSignedUrls(paths, 3600);
+    (data || []).forEach((u) => { if (u.signedUrl) urls[u.path] = u.signedUrl; });
+  }
+  $('#signupFlagList').innerHTML = `<table><thead><tr><th>Fotoğraf</th><th>Üye</th><th>Girilen</th><th>Gemini</th><th class="hide-m">Not</th><th></th></tr></thead><tbody>
+    ${d.flags.map((x) => {
+      const url = x.photo && urls[x.photo];
+      const other = x.gender === 'female' ? 'male' : 'female';
+      return `<tr data-flag="${x.id}">
+      <td>${url ? `<a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="" style="width:64px;height:85px;object-fit:cover;border-radius:8px"></a>` : '—'}</td>
+      <td class="click" data-member="${x.id}"><b>${esc(x.username)}</b>${x.is_verified ? ' <span class="chip ok">✓</span>' : ''}<div class="muted" style="font-size:12px">${date(x.created_at)}</div></td>
+      <td>${esc(GENDER_TR[x.gender] ?? x.gender)}, ${x.age} yaş</td>
+      <td>${x.issues.includes('gender') ? '<span class="chip danger">' : '<span>'}${esc(GENDER_TR[x.apparent_gender] ?? '-')}</span>,
+        ${x.issues.some((i) => i !== 'gender') ? '<span class="chip danger">' : '<span>'}${x.age_min != null ? `${x.age_min}-${x.age_max} yaş` : '-'}</span>
+        ${x.issues.includes('underage') ? '<div><span class="chip danger">18 altı görünüyor</span></div>' : ''}</td>
+      <td class="muted hide-m" style="font-size:13px">${esc(x.reason || '')}</td>
+      <td style="white-space:nowrap">
+        ${x.issues.includes('gender') ? `<button class="btn small" data-sfix="gender" data-to="${other}">${GENDER_TR[other]} yap</button>` : ''}
+        ${x.issues.some((i) => i !== 'gender') ? `<button class="btn small" data-sfix="birth" data-current="${esc(x.birth_date)}">Doğum tarihini düzelt</button>` : ''}
+        <button class="btn small ok" data-sfix="ok">Sorun yok</button></td></tr>`;
+    }).join('')}
+  </tbody></table>`;
+}
+$('#signupCheck').onchange = async (e) => {
+  const on = e.target.checked;
+  if (!confirm(on ? 'Kayıtta Gemini fotoğraf kontrolü açılsın mı?' : 'Kayıtta Gemini fotoğraf kontrolü kapansın mı?')) { e.target.checked = !on; return; }
+  await rpc('admin_set_signup_photo_check', { enabled: on });
+  toast(on ? 'Kayıt fotoğrafı kontrolü açık' : 'Kayıt fotoğrafı kontrolü kapalı');
+};
+$('#signupFlagList').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-sfix]');
+  if (!b) return;
+  e.stopPropagation();
+  const member = b.closest('[data-flag]').dataset.flag;
+  if (b.dataset.sfix === 'ok') {
+    await rpc('admin_dismiss_signup_flag', { member });
+  } else if (b.dataset.sfix === 'gender') {
+    if (!confirm(`Cinsiyet "${GENDER_TR[b.dataset.to]}" yapılsın mı?`)) return;
+    await rpc('admin_fix_signup_profile', { member, new_gender: b.dataset.to, new_birth_date: null });
+  } else {
+    const v = prompt('Yeni doğum tarihi (YYYY-AA-GG). 18 yaşından küçük olamaz. 18 altı görünüyorsa üyeyi yasaklamak için üyeye tıkla.', b.dataset.current);
+    if (!v) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v.trim())) { toast('Tarih YYYY-AA-GG biçiminde olmalı'); return; }
+    await rpc('admin_fix_signup_profile', { member, new_gender: null, new_birth_date: v.trim() });
+  }
+  toast('Güncellendi');
+  b.closest('tr').remove();
+});
 
 async function loadFakeNames() {
   const { data: list, error } = await sb.rpc('admin_fake_usernames', { page_size: 300 });
